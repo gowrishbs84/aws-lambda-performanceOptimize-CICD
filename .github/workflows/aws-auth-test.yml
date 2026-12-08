@@ -3,20 +3,37 @@ name: AWS Lambda OIDC Authentication Test
 on:
   workflow_dispatch:
 
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
 jobs:
   aws-authentication:
     runs-on: ubuntu-latest
 
-    permissions:
-      id-token: write
-      contents: read
-
     steps:
+      - name: Check OIDC Subject
+        shell: bash
+        run: |
+          curl -fsS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+          python3 -c '
+          import sys, json, base64
+          p = json.load(sys.stdin)["value"].split(".")[1]
+          c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+          print("sub:", c["sub"])
+          print("aud:", c["aud"])
+          '
+
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_LAMBDA_PERFORMANCE_TEST_ROLE_ARN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Verify AWS Authentication
         run: aws sts get-caller-identity
