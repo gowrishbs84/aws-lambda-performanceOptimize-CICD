@@ -1,0 +1,25 @@
+name: AWS Lambda Performance Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install Postman CLI
+        run: |
+          curl -o- "https://dl-cli.pstmn.io/install/unix.sh" | sh
+
+      - name: Login to Postman
+        env:
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_LOADTEST_API_KEY }}
+        run: postman login --with-api-key "$POSTMAN_API_KEY"
+
+      - name: Execute Load Test
+        run: |
+          postman performance run 10531993-a2c11c92-c354-4b7e-ba15-3ef520871943 \
+            --vu-count 5 \
+            --duration 2 \
+            --load-profile fixed
