@@ -37,3 +37,9 @@ jobs:
 
       - name: Verify AWS Authentication
         run: aws sts get-caller-identity
+
+      - name: Verify Lambda Access
+        run: |
+          aws lambda get-function-configuration \
+            --function-name performance-tuning-demo \
+            --query '{FunctionName:FunctionName,MemorySize:MemorySize}'
