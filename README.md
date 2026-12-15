@@ -47,14 +47,18 @@ flowchart TD
 ```text
 .
 ├── .github/
+│   ├── images/
+│   │   ├── github-action-lambda-power-tuning-action-successfulrun.png
+│   │   ├── lambda-function-memory1536MB.png
+│   │   ├── lambda-performancetune-github-workflow-cicd.png
+│   │   ├── powertining-graph1536.png
+│   │   └── s3-performance report.png
 │   └── workflows/
 │       ├── aws-auth-test.yml
 │       ├── lambda-power-tuning.yml
 │       └── postmanload-test.yml
-├── lambda_function.py
-├── docs/
-│   └── images/
-└── README.md
+├── README.md
+└── lambda_function.py
 ```
 
 This README focuses on `lambda-power-tuning.yml`. The other workflows are present in the repository but are not part of the demonstrated run.
@@ -72,13 +76,13 @@ This README focuses on `lambda-power-tuning.yml`. The other workflows are presen
 
 The workflow uses a concurrency group to prevent overlapping runs of this pipeline and a 30-minute job timeout.
 
-![GitHub Actions workflow configuration](docs/images/github-cicd-workflow.webp)
+![GitHub Actions workflow configuration](.github/images/lambda-performancetune-github-workflow-cicd.png)
 
 ### Successful execution
 
 All steps completed successfully, including AWS authentication, Lambda deployment, Power Tuning, report upload, gate enforcement and memory application. Power Tuning result polling took 2 minutes 36 seconds within the 3-minute job.
 
-![Successful GitHub Actions performance pipeline](docs/images/github-cicd-success.webp)
+![Successful GitHub Actions performance pipeline](.github/images/github-action-lambda-power-tuning-action-successfulrun.png)
 
 ## Lambda Power Tuning
 
@@ -95,7 +99,7 @@ All steps completed successfully, including AWS authentication, Lambda deploymen
 
 The benchmark visualization shows that 128 MB has the lowest invocation cost, while 2048 MB has the shortest invocation time. The balanced strategy recommends 1536 MB, which satisfies both configured thresholds. It is a cost–performance trade-off, not the absolute cheapest or fastest configuration.
 
-![Power Tuning cost and execution duration comparison](docs/images/power-tuning-results.webp)
+![Power Tuning cost and execution duration comparison](.github/images/powertining-graph1536.png)
 
 ## Quality gates and performance report
 
@@ -134,13 +138,13 @@ s3://<report-bucket>/reports/<commit-sha>/<run-id>-<run-attempt>.json
 
 Public access remains blocked. An authorized user can download reports through the S3 console. This layout makes it possible to trace a benchmark result to a particular CI/CD execution and compare future runs.
 
-![Performance report archived in Amazon S3](docs/images/s3-performance-report.webp)
+![Performance report archived in Amazon S3](.github/images/s3-performance%20report.png)
 
 ### Automatic memory optimization
 
 After the quality gates passed, the workflow applied the 1536 MB recommendation and validated the resulting configuration using the AWS CLI. The AWS Lambda console independently confirmed the same memory value.
 
-![Optimized Lambda memory configuration showing 1536 MB](docs/images/lambda-optimized-memory.webp)
+![Optimized Lambda memory configuration showing 1536 MB](.github/images/lambda-function-memory1536MB.png)
 
 ## Setup and configuration
 
