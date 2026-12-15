@@ -16,7 +16,7 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_LAMBDA_PERFORMANCE_TEST_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Start Lambda Power Tuning
