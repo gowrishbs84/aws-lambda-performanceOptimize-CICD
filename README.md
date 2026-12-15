@@ -19,18 +19,29 @@ The benchmark measures a synthetic CPU-intensive workload, not production traffi
 
 ```mermaid
 flowchart TD
-    A[Merge code or workflow changes into main] --> B[GitHub Actions]
-    B --> C[Validate Python and package Lambda]
-    C --> D[Assume AWS IAM role using GitHub OIDC]
-    D --> E[Deploy code to test Lambda]
-    E --> F[AWS Step Functions: Lambda Power Tuning]
-    F --> G[Benchmark memory configurations]
-    G --> H[Evaluate quality gates and build JSON report]
-    H --> I[Archive report in private Amazon S3 bucket]
-    I --> J{Both quality gates pass?}
-    J -->|Yes| K[Apply recommended Lambda memory]
-    K --> L[Verify actual memory configuration]
-    J -->|No| M[Fail workflow without applying recommendation]
+    A["GitHub Code Check-in"] --> B["Validate & Package Python Code"]
+    B --> C["Deploy AWS Test Lambda via OIDC"]
+    C --> D["AWS Step Functions – Power Tuning"]
+    D --> E["Evaluate Results & Save Report to S3"]
+    E --> F{"Quality Gates<br/>Average duration ≤ 500 ms<br/>Estimated compute cost ≤ $6 / million"}
+    F -->|PASS| G["Apply & Verify Recommended Memory"]
+    F -->|FAIL| H["Fail Pipeline<br/>Do Not Apply Recommendation"]
+
+    classDef neutral fill:#F3F4F6,stroke:#D1D5DB,color:#111827;
+    classDef deploy fill:#FFF1DB,stroke:#E5B96A,color:#111827;
+    classDef tuning fill:#FBE7F2,stroke:#DFA9C9,color:#111827;
+    classDef report fill:#E8F2DF,stroke:#B8D1A4,color:#111827;
+    classDef gate fill:#F8FAFC,stroke:#94A3B8,color:#111827;
+    classDef pass fill:#DCFCE7,stroke:#86C99A,color:#14532D;
+    classDef fail fill:#FEE2E2,stroke:#E5A0A0,color:#991B1B;
+
+    class A,B neutral;
+    class C deploy;
+    class D tuning;
+    class E report;
+    class F gate;
+    class G pass;
+    class H fail;
 ```
 
 ### Technologies
@@ -65,16 +76,13 @@ This README focuses on `lambda-power-tuning.yml`. The other workflows are presen
 
 ## CI/CD workflow
 
-1. Trigger on a push to `main` that changes `lambda_function.py` or `.github/workflows/lambda-power-tuning.yml`, or manually through `workflow_dispatch` on `main`.
-2. Check out the code, compile the Python source, and validate sample success and invalid-input scenarios.
-3. Authenticate to AWS using an IAM role assumed through OIDC; validate required configuration.
-4. Package and deploy the Python function to the designated test Lambda; wait for the update to complete.
-5. Start the Power Tuning state machine and poll until the execution finishes.
-6. Evaluate the returned recommendation and generate a JSON report with commit and run identifiers.
-7. Upload the report to Amazon S3 before enforcing the quality gates, so a valid report is retained even if the thresholds fail.
-8. If both gates pass, update the Lambda memory and verify the actual setting. Otherwise fail the workflow without applying the recommendation.
+1. **Trigger:** Merge Lambda code or workflow changes into `main` (or run manually).
+2. **Deploy:** Validate and package Python code, authenticate via OIDC, and deploy to the test Lambda.
+3. **Optimize:** Run Lambda Power Tuning through AWS Step Functions.
+4. **Report:** Evaluate cost and duration and archive the JSON report in Amazon S3.
+5. **Quality gates:** Apply and verify the recommended memory only if both gates pass; otherwise fail the workflow.
 
-The workflow uses a concurrency group to prevent overlapping runs of this pipeline and a 30-minute job timeout.
+The pipeline serializes active runs and has a 30-minute job timeout.
 
 ![GitHub Actions workflow configuration](.github/images/lambda-performancetune-github-workflow-cicd.png)
 
