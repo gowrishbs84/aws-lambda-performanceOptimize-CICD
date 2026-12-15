@@ -1,38 +1,84 @@
-name: AWS Lambda Power Tuning
+name: AWS Lambda Performance CI/CD
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'lambda_function.py'
+      - '.github/workflows/lambda-power-tuning.yml'
 
 permissions:
   id-token: write
   contents: read
 
+concurrency:
+  group: lambda-performance-tuning
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  LAMBDA_ARN: ${{ vars.LAMBDA_FUNCTION_ARN }}
+  STATE_MACHINE_ARN: ${{ vars.POWER_TUNING_STATE_MACHINE_ARN }}
+  REPORT_BUCKET: ${{ vars.POWER_TUNING_REPORT_BUCKET }}
+  MAX_DURATION_MS: 500
+  MAX_COST_PER_MILLION: 6
+
 jobs:
-  power-tuning:
+  performance-pipeline:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Validate Python Code
+        run: |
+          python3 -m py_compile lambda_function.py
+          python3 - <<'PY'
+          from lambda_function import lambda_handler
+          assert lambda_handler({"rounds": 10}, None)["statusCode"] == 200
+          assert lambda_handler({"rounds": 0}, None)["statusCode"] == 400
+          PY
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_LAMBDA_PERFORMANCE_TEST_ROLE_ARN }}
           aws-region: us-east-1
 
+      - name: Validate Pipeline Configuration
+        run: |
+          test -n "$REPORT_BUCKET"
+          test -n "$STATE_MACHINE_ARN"
+          [[ "$LAMBDA_ARN" == arn:aws:lambda:us-east-1:*:function:performance-tuning-demo ]]
+
+      - name: Package Lambda Function
+        run: |
+          zip function.zip lambda_function.py
+
+      - name: Deploy Lambda Function
+        run: |
+          aws lambda update-function-code \
+            --function-name "$LAMBDA_ARN" \
+            --zip-file fileb://function.zip
+          aws lambda wait function-updated \
+            --function-name "$LAMBDA_ARN"
+
       - name: Start Lambda Power Tuning
         id: tuning
-        env:
-          STATE_MACHINE_ARN: ${{ vars.POWER_TUNING_STATE_MACHINE_ARN }}
-          LAMBDA_ARN: ${{ vars.LAMBDA_FUNCTION_ARN }}
         run: |
           INPUT=$(jq -n --arg arn "$LAMBDA_ARN" '{
             lambdaARN: $arn,
             powerValues: [128, 256, 512, 1024, 1536, 2048],
             num: 50,
-            payload: {},
+            payload: {rounds: 250000},
             strategy: "balanced",
             parallelInvocation: false,
-            autoOptimize: true
+            autoOptimize: false
           }')
 
           EXECUTION_ARN=$(aws stepfunctions start-execution \
@@ -56,7 +102,9 @@ jobs:
 
             case "$STATUS" in
               SUCCEEDED)
-                echo "$RESULT" | jq -r '.output' | jq .
+                echo "$RESULT" | jq -r '.output' \
+                  | jq '.results // .' > tuning-results.json
+                cat tuning-results.json
                 break
                 ;;
               RUNNING)
@@ -68,3 +116,69 @@ jobs:
                 ;;
             esac
           done
+
+      - name: Evaluate Quality Gates
+        run: |
+          jq -e '
+            (.power | tonumber) as $p |
+            ([128,256,512,1024,1536,2048] | index($p)) != null
+            and (.duration | type == "number")
+            and (.cost | type == "number")
+            and .duration >= 0
+            and .cost >= 0
+          ' tuning-results.json
+
+          jq \
+            --arg commit "$GITHUB_SHA" \
+            --arg runId "$GITHUB_RUN_ID" \
+            --argjson maxDuration "$MAX_DURATION_MS" \
+            --argjson maxCost "$MAX_COST_PER_MILLION" \
+            '. + {
+              commit: $commit,
+              runId: $runId,
+              costPerMillion: (.cost * 1000000),
+              qualityGates: {
+                maxDurationMs: $maxDuration,
+                maxCostPerMillion: $maxCost,
+                passed: (
+                  .duration <= $maxDuration and
+                  (.cost * 1000000) <= $maxCost
+                )
+              }
+            }' tuning-results.json > performance-report.json
+
+          cat performance-report.json
+
+      - name: Upload Performance Report to S3
+        run: |
+          aws s3 cp performance-report.json \
+            "s3://${REPORT_BUCKET}/reports/${GITHUB_SHA}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+
+      - name: Enforce Quality Gates
+        run: |
+          if jq -e '.qualityGates.passed == true' performance-report.json; then
+            echo "Quality Gates PASSED"
+          else
+            echo "Quality Gates FAILED"
+            exit 1
+          fi
+
+      - name: Apply Recommended Memory
+        run: |
+          MEMORY=$(jq -r '.power' performance-report.json)
+
+          aws lambda update-function-configuration \
+            --function-name "$LAMBDA_ARN" \
+            --memory-size "$MEMORY"
+
+          aws lambda wait function-updated \
+            --function-name "$LAMBDA_ARN"
+
+          ACTUAL=$(aws lambda get-function-configuration \
+            --function-name "$LAMBDA_ARN" \
+            --query MemorySize \
+            --output text)
+
+          test "$ACTUAL" -eq "$MEMORY"
+
+          echo "Optimized Lambda Memory: ${ACTUAL} MB"
