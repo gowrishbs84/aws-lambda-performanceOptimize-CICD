@@ -32,7 +32,7 @@ jobs:
             payload: {},
             strategy: "balanced",
             parallelInvocation: false,
-            autoOptimize: false
+            autoOptimize: true
           }')
 
           EXECUTION_ARN=$(aws stepfunctions start-execution \
