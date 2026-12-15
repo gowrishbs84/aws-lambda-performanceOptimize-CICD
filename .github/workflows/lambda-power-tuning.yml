@@ -1,0 +1,70 @@
+name: AWS Lambda Power Tuning
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  power-tuning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Start Lambda Power Tuning
+        id: tuning
+        env:
+          STATE_MACHINE_ARN: ${{ vars.POWER_TUNING_STATE_MACHINE_ARN }}
+          LAMBDA_ARN: ${{ vars.LAMBDA_FUNCTION_ARN }}
+        run: |
+          INPUT=$(jq -n --arg arn "$LAMBDA_ARN" '{
+            lambdaARN: $arn,
+            powerValues: [128, 256, 512, 1024, 1536, 2048],
+            num: 50,
+            payload: {},
+            strategy: "balanced",
+            parallelInvocation: false,
+            autoOptimize: false
+          }')
+
+          EXECUTION_ARN=$(aws stepfunctions start-execution \
+            --state-machine-arn "$STATE_MACHINE_ARN" \
+            --input "$INPUT" \
+            --query executionArn \
+            --output text)
+
+          echo "execution_arn=$EXECUTION_ARN" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Power Tuning Results
+        env:
+          EXECUTION_ARN: ${{ steps.tuning.outputs.execution_arn }}
+        run: |
+          while true; do
+            RESULT=$(aws stepfunctions describe-execution \
+              --execution-arn "$EXECUTION_ARN")
+
+            STATUS=$(echo "$RESULT" | jq -r '.status')
+            echo "Execution Status: $STATUS"
+
+            case "$STATUS" in
+              SUCCEEDED)
+                echo "$RESULT" | jq -r '.output' | jq .
+                break
+                ;;
+              RUNNING)
+                sleep 15
+                ;;
+              *)
+                echo "$RESULT"
+                exit 1
+                ;;
+            esac
+          done
